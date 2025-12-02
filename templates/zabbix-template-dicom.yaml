@@ -1,0 +1,197 @@
+zabbix_export:
+  version: '7.2'
+  template_groups:
+    - uuid: c4448afef3b34201b758dba9261ad304
+      name: Templates/Applications/DICOM
+
+  templates:
+    - uuid: 14739e35f9aa496ea4ad50020996193c
+      template: Template App DICOM
+      name: Template App DICOM
+      groups:
+        - name: Templates/Applications/DICOM
+
+      items:
+        - uuid: 5a402f526f274553b97c87efc2ec6176
+          name: 'C-ECHO response time'
+          type: DEPENDENT
+          key: dicom.pacs.perf
+          history: 7d
+          value_type: FLOAT
+          units: s
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // Ignore negative values (error codes)
+                  if (value < 0) return null;
+                  return value;
+          master_item:
+            key: 'dicom.pacs.perfstat[{$PACS.IP},{$PACS.DICOMPORT},{$PACS.MYAETITLE},{$PACS.AEC},{$PACS.TIMEOUT}]'
+          tags:
+            - tag: component
+              value: dicom
+
+        - uuid: bc9cb6bdce4e4766b72d426eb495481b
+          name: 'C-ECHO perf raw'
+          type: ZABBIX_ACTIVE
+          key: 'dicom.pacs.perfstat[{$PACS.IP},{$PACS.DICOMPORT},{$PACS.MYAETITLE},{$PACS.AEC},{$PACS.TIMEOUT}]'
+          delay: 5m
+          history: 7d
+          value_type: FLOAT
+          tags:
+            - tag: component
+              value: dicom
+
+        - uuid: 475ec9de85564c7d8f9871f173978619
+          name: 'C-ECHO status'
+          type: DEPENDENT
+          key: dicom.pacs.state
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // Convert negative (error) to 0, success to 1
+                  if (value <= 0) return 0;
+                  return 1;
+          master_item:
+            key: 'dicom.pacs.perfstat[{$PACS.IP},{$PACS.DICOMPORT},{$PACS.MYAETITLE},{$PACS.AEC},{$PACS.TIMEOUT}]'
+          tags:
+            - tag: component
+              value: dicom
+          triggers:
+            - uuid: d2a98dd28cec499b8f1d4774b4716751
+              expression: |
+                last(/Template App DICOM/dicom.pacs.state)=0
+                and nodata(/Template App DICOM/dicom.pacs.state,2m)=0
+              name: 'C-ECHO is unavailable (AEC {$PACS.AEC})'
+              priority: HIGH
+              tags:
+                - tag: service
+                  value: cecho
+
+        - uuid: dd9044a91b854203a493bf71428ca2e7
+          name: 'DICOM TCP response time'
+          type: SIMPLE
+          key: 'net.tcp.service.perf[tcp,{$PACS.IP},{$PACS.DICOMPORT}]'
+          delay: 5m
+          history: 7d
+          value_type: FLOAT
+          units: s
+          tags:
+            - tag: component
+              value: dicom
+
+        - uuid: b489a84b15b447929f194b6d60b94ceb
+          name: 'HTTP port state'
+          type: SIMPLE
+          key: 'net.tcp.service[http,{$PACS.IP},{$PACS.HTTPPORT}]'
+          delay: 5m
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          tags:
+            - tag: component
+              value: dicom
+          triggers:
+            - uuid: 3154de3e393a44168d800fb59a89a350
+              expression: 'last(/Template App DICOM/net.tcp.service[http,{$PACS.IP},{$PACS.HTTPPORT}])=0'
+              name: 'HTTP service is unavailable on port {$PACS.HTTPPORT}'
+              priority: AVERAGE
+
+        - uuid: 465d48c7470246b7a3d9a4f100b0b49f
+          name: 'DICOM TCP port state'
+          type: SIMPLE
+          key: 'net.tcp.service[tcp,{$PACS.IP},{$PACS.DICOMPORT}]'
+          delay: 5m
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          tags:
+            - tag: component
+              value: dicom
+          triggers:
+            - uuid: b40bb073b14c4e0c96ab305164b3262c
+              expression: 'last(/Template App DICOM/net.tcp.service[tcp,{$PACS.IP},{$PACS.DICOMPORT}])=0'
+              name: 'DICOM service is unavailable on port {$PACS.DICOMPORT}'
+              priority: HIGH
+
+      macros:
+        - macro: '{$PACS.AEC}'
+          value: CHANGE_ME
+        - macro: '{$PACS.DICOMPORT}'
+          value: CHANGE_ME
+        - macro: '{$PACS.HTTPPORT}'
+          value: CHANGE_ME
+        - macro: '{$PACS.IP}'
+          value: CHANGE_ME
+        - macro: '{$PACS.MYAETITLE}'
+          value: CHANGE_ME
+        - macro: '{$PACS.TIMEOUT}'
+          value: CHANGE_ME
+
+      dashboards:
+        - uuid: 4b6a640532034e99bc3ee229a5338ca9
+          name: DICOM Overview
+          auto_start: 'NO'
+          pages:
+            - widgets:
+                - type: item
+                  name: 'DICOM TCP port state'
+                  width: '7'
+                  fields:
+                    - type: INTEGER
+                      name: decimal_places
+                      value: '0'
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: Template App DICOM
+                        key: 'net.tcp.service[tcp,{$PACS.IP},{$PACS.DICOMPORT}]'
+                    - type: INTEGER
+                      name: show.0
+                      value: '2'
+
+                - type: svggraph
+                  name: 'C-ECHO response time'
+                  'y': '2'
+                  width: '21'
+                  height: '4'
+                  fields:
+                    - type: STRING
+                      name: ds.0.items.0
+                      value: 'C-ECHO response time'
+
+                - type: item
+                  name: 'HTTP port state'
+                  x: '7'
+                  width: '7'
+                  fields:
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: Template App DICOM
+                        key: 'net.tcp.service[http,{$PACS.IP},{$PACS.HTTPPORT}]'
+
+                - type: item
+                  name: 'C-ECHO status'
+                  x: '14'
+                  width: '7'
+                  fields:
+                    - type: ITEM
+                      name: itemid.0
+                      value:
+                        host: Template App DICOM
+                        key: dicom.pacs.state
+
+      valuemaps:
+        - uuid: 37a3465ff8e34bcda90d57c33f387c63
+          name: 'Service state'
+          mappings:
+            - value: '0'
+              newvalue: Down
+            - value: '1'
+              newvalue: Up
